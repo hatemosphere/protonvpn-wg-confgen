@@ -1,11 +1,11 @@
 POST /auth HTTP/1.1
 Host: 127.0.0.1:18201
-x-pm-appversion: linux-vpn-gui@6.2.0+aarch64
-User-Agent: ProtonVPN/6.2.0 (Linux; ubuntu/26.04)
+x-pm-appversion: linux-vpn-gui@6.3.0+aarch64
+User-Agent: ProtonVPN/6.3.0 (Linux; ubuntu/26.04)
 x-pm-timezone: Europe/Zurich
 Accept: */*
 Accept-Encoding: gzip, deflate, zstd
 Content-Length: 806
 Content-Type: application/json
 
-{"Username": "parityuser", "ClientEphemeral": "xkbLxrtTppgSjTbWhgrwHG9KPwgEQ7SKu4dHOXTgJOr3m65HidJXYeKsMoa5c80eLf9sQubC7tBp/Hzjec6lTDSSONL476kW4dLBLdVPjg/k5WRaneTyiU45orUibVHtYOYIL7fnyGm2rKSoCwQ47lbUt76uktbHc5uKPYAHXKLVbanUEzock6urPXa+V37gVE1OJlFMH4niWyE4dc64FQxfSkdBdbTDp6DFr9m30WX0R3rxs110VtnOttSPsKawlhwzi+es4/9p/5TBeOwHjA8AQ/kLMkCDsEgDuND2HIUGy7uaOvJhXqx7JTO/Z94zgQ0TjeMyzoIFf8q4pJAzDQ==", "ClientProof": "W7Q1gNxu56mifikg03Qi6QHeu7Si6lCqDcNUqtpfP4HdvHV5YeuCpmWApxJLmDR3Ijq6PKu8St4FDlz9sh3ACAIhZZx828ogNKZAU633SA9kkmaJzC8jh2s+4uKywzNDvoAl5pSGuiYeM026Xz6O5vHwJnC+4THoCpKVDfT7dcnKeypEj8mEDX2PUj+SWlWHWx37zPx3LYQKVhQPSQhnPnP1gqB3FTUuLZYh3OBUYCJg4LbcC9FtOCeul8WKOlbBuiJExhShaekSdU4WzEtpsPNo5VHW0DVCZzLVoTPRKwzORdolFnApw/KB9HH25mw5huARNzGZVl2i1WJm9SQbhA==", "SRPSession": "9f2fdc8b19427e8d0d66e0ec4fc6a2c5"}
+{"Username": "parityuser", "ClientEphemeral": "HKYzGFAid4/ZoPeeAZ61X+kuorrDqzSfnZl3djA8efioiKhDAnCN3OcA41jzx+WsAAjLQsqzWTcDsyBELQZsosbGJNy27M4KH7+Oyb+yitNQbWdFuD1Xqdc2fRWJvxoFs3TkZ4AOBFWilFUq7PJlmOeegbSVdfhCIB9iVYuc6Wh6Z5WVuyL+6bCBd4MZqXUuF/C8t4gmNV7LcNYpODJYDWfOBaQ26ZzWMXcwzEF4Axysskpk9BDqKK3hnwZ4asc8iAFqyTHb3jb9yXjnQEKlVeb0fMNGYlYcxSK9Xz4Qa3edtJrUcB28APgC15Z4lmkeyi9Hna8g0JWTyOPmYNe9xA==", "ClientProof": "l1gdY3Co5cfypFpohlZgke4ZlFfbIwJsVf+ShHe7K+5ge1dB6JemSA79ZyWVipWLJlRWlPkPhRV53H7YyqQoLpj7RhnK7eQKrYpXYmvaKUwtHNjf9HWhbzatxFHgvMRn0G1P9NyWB90Av34Ejo9KmIAr6ZqKcQqrsHh35Yr92alBjI3ZUpecS0SFpSK9AHChldI8s/KBD1TajqPAjeK8kwgfCCpL1Fs1Yg5Dy/GRyB91cpzQ7S+nalM5HeEx3lc6E7pLgWlquXH2eJCLHPfak5X5lsvJAwBg6V7RsY0m6x6y0WObjBN+MWoaI6YBwWrkZVksfKFMgRIQNlZs1P6phg==", "SRPSession": "9f2fdc8b19427e8d0d66e0ec4fc6a2c5"}
