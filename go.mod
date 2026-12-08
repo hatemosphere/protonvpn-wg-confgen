@@ -1,6 +1,6 @@
 module protonvpn-wg-confgen
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/ProtonMail/go-srp v0.0.7
