@@ -1,7 +1,7 @@
 POST /vpn/v1/certificate HTTP/1.1
 Host: 127.0.0.1:18203
-x-pm-appversion: linux-vpn-gui@6.2.0+aarch64
-User-Agent: ProtonVPN/6.2.0 (Linux; ubuntu/26.04)
+x-pm-appversion: linux-vpn-gui@6.3.0+aarch64
+User-Agent: ProtonVPN/6.3.0 (Linux; ubuntu/26.04)
 x-pm-uid: UIDVALUE
 Authorization: Bearer TOKENVALUE
 x-pm-timezone: Europe/Zurich
@@ -10,4 +10,4 @@ Accept-Encoding: gzip, deflate, zstd
 Content-Length: 164
 Content-Type: application/json
 
-{"ClientPublicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEARNeWxuhiMDm+nPyG2pgARMwAcLEwnvKnyltSC2dDa0c=\n-----END PUBLIC KEY-----\n", "Duration": "10080 min"}
+{"ClientPublicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAJfCJK4e06zxQVDzkbqimQHR63kfLPY+WkSe/NvzPqm0=\n-----END PUBLIC KEY-----\n", "Duration": "10080 min"}
