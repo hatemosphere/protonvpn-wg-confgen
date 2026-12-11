@@ -102,7 +102,9 @@ winget:
       - wireguard
       - vpn
       - cli
-    skip_upload: '{{ if not (index .Env "WINGET_GITHUB_TOKEN") }}true{{ end }}'
+    # Off until microsoft/winget-pkgs#466518 (the first version) is approved: every release opened another New-Package
+    # PR in the same moderator queue. Back to '{{ if not (index .Env "WINGET_GITHUB_TOKEN") }}true{{ end }}' then.
+    skip_upload: true
     repository:
       owner: hatemosphere
       name: winget-pkgs
