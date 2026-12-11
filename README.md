@@ -138,7 +138,7 @@ Flags are given as `--name value` or `--name=value`; the two forms are interchan
 | `clear-session` | `false` | Clear the saved session and re-authenticate |
 | `no-session` | `false` | Disable session persistence entirely |
 | `force-refresh` | `false` | Refresh the session even if it is not expiring soon |
-| `hv-token` | | Human verification token replayed after solving a CAPTCHA out of band, see below. Falls back to `PROTONVPN_HV_TOKEN` |
+| `hv-token` | | CAPTCHA challenge to replay after solving it on Proton's verification page, see below. Falls back to `PROTONVPN_HV_TOKEN` |
 | `api-url` | `https://vpn-api.proton.me` | ProtonVPN API base URL |
 
 ## Examples
@@ -341,40 +341,19 @@ addresses or a machine already connected to a VPN. This is not specific to this
 tool - the official clients hit the same challenge and solve it in an embedded
 webview.
 
-The challenge cannot be solved in a terminal, but it can be solved in a browser
-and the result replayed with `--hv-token`. This flow is confirmed working.
+On a 9001 the tool prints a link to Proton's verification page,
+`https://verify.proton.me/?methods=captcha&token=<challenge>`. Open it in any
+browser, on any device - a phone works - and solve the CAPTCHA. The page
+redeems it with Proton itself, so nothing needs to be copied back:
 
-On a 9001 the error prints the exact URL to open. The token to replay is **not**
-the one in that URL: the widget emits `<challenge>:<solved-response>`, and that
-whole colon-joined string is what the API accepts.
+- In a terminal, the tool waits: press Enter once the page says you are
+  verified and the login carries on.
+- Without one (cron, `--password-stdin` with no controlling terminal), it
+  exits with the link. Solve it, then run again with the challenge from the
+  link, as `--hv-token <challenge>` or `PROTONVPN_HV_TOKEN`.
 
-1. Open the URL from the error, `<api-url>/core/v4/captcha?Token=<challenge>`
-2. Paste this in the browser console **before** solving. The page emits its
-   result as a `postMessage`, and browser extensions post plenty of their own,
-   so filter for Proton's:
-
-   ```js
-   window.addEventListener("message", e => {
-     const t = e.data?.type
-     if (t === "pm_captcha" || t === "proton_captcha")
-       console.log("HV TOKEN:", e.data.token)
-   })
-   ```
-
-3. Solve the CAPTCHA. The logged token looks like `zB2tiSsS...:RoIAZ83v...`
-4. Re-run with the whole string, quoted - the response can contain `/`. Or export it as `PROTONVPN_HV_TOKEN`, which keeps it out of shell history and `ps`:
-
-```bash
-protonvpn-wg-confgen --username myusername --countries US --hv-token '<challenge>:<response>'
-# or
-PROTONVPN_HV_TOKEN='<challenge>:<response>' protonvpn-wg-confgen --username myusername --countries US
-```
-
-Challenge tokens expire, so if step 4 reports 9001 again, restart from the fresh
-token in the new error.
-
-The token travels as `x-pm-human-verification-token`, matching Proton's own
-client. Only the `captcha` method is replayable this way; `email` and `sms`
+Challenges expire, so if the retry reports 9001 again, start over from the new
+link. Only the `captcha` method can be done this way; `email` and `sms`
 deliver a code through a separate flow. Signing in once at account.proton.me
 from the same network, or retrying from a residential connection, may also clear
 the challenge.

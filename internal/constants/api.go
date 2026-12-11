@@ -27,8 +27,8 @@ const (
 	// LoginCertDuration is what the official client requests for the session
 	// certificate it fetches at login: 7 days, its refresh interval.
 	LoginCertDuration = "10080 min"
-	// CaptchaPath serves the human verification widget for this API entry point.
-	CaptchaPath = "/core/v4/captcha"
+	// VerifyPageURL is Proton's human verification page.
+	VerifyPageURL = "https://verify.proton.me/"
 )
 
 // ClientVersion is the version of python-proton-vpn-api-core being imitated.

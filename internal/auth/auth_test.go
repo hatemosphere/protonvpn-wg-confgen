@@ -8,7 +8,6 @@ import (
 
 	"protonvpn-wg-confgen/internal/api"
 	"protonvpn-wg-confgen/internal/config"
-	"protonvpn-wg-confgen/internal/constants"
 )
 
 const usernameField = "Username"
@@ -52,32 +51,25 @@ func TestSendAuthRequestHumanVerification(t *testing.T) {
 	}
 }
 
-// TestCaptchaError checks that a 9001 response surfaces the token the user needs
-// to solve and replay the challenge.
+// TestCaptchaError checks that a 9001 error sends the user to Proton's
+// verification page with the challenge, and tells them what to replay.
 func TestCaptchaError(t *testing.T) {
-	session := &api.Session{Code: 9001}
-	session.Details.HumanVerificationMethods = []string{constants.HVMethodCaptcha}
-	session.Details.HumanVerificationToken = "tok-123"
-
-	msg := captchaError(session, "https://vpn-api.proton.me").Error()
-	// The challenge token must appear in the widget URL, and the message must be
-	// explicit that the replayed token is a different one.
+	msg := (&CaptchaError{Token: "tok-123", Methods: []string{"captcha", "email"}}).Error()
 	for _, want := range []string{
-		"https://vpn-api.proton.me/core/v4/captcha?Token=tok-123",
-		"--hv-token",
-		"pm_captcha",
-		"tok-123:<long-response>",
-		"proton_captcha",
-		constants.HVMethodCaptcha,
+		"https://verify.proton.me/?methods=captcha&token=tok-123",
+		"--hv-token tok-123",
+		"code 9001",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("captcha error missing %q:\n%s", want, msg)
 		}
 	}
 
-	// With no token there is nothing to replay, so do not advertise the flag.
-	bare := &api.Session{Code: 9001}
-	if msg := captchaError(bare, "https://vpn-api.proton.me").Error(); strings.Contains(msg, "--hv-token") {
-		t.Errorf("tokenless captcha error should not suggest --hv-token:\n%s", msg)
+	// Without a token, or with only methods the page cannot finish here,
+	// there is nothing to replay.
+	for _, e := range []*CaptchaError{{}, {Token: "tok-123", Methods: []string{"email", "sms"}}} {
+		if msg := e.Error(); strings.Contains(msg, "--hv-token") {
+			t.Errorf("unsolvable captcha error should not suggest --hv-token:\n%s", msg)
+		}
 	}
 }
