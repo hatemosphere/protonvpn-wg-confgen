@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -34,15 +36,7 @@ func TestInteractivePrompts(t *testing.T) {
 	}))
 	defer api.Close()
 
-	bin := filepath.Join(t.TempDir(), "pwg")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil { //nolint:gosec // test build into a temp dir
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-
-	term := startInTerminal(t, bin, "--api-url", api.URL, "--no-session", "--list-configs")
+	term := startInTerminal(t, buildBinary(t), "--api-url", api.URL, "--no-session", "--list-configs")
 	term.expect(t, "Username:")
 	term.send(t, "alice@proton.me\r")
 	term.expect(t, "Password:")
@@ -61,6 +55,58 @@ func TestInteractivePrompts(t *testing.T) {
 	default:
 		t.Error("no auth info request")
 	}
+}
+
+// TestCaptchaPrompt checks that a CAPTCHA at login sends the person to
+// Proton's verification page, waits for them in the terminal and signs in
+// again with the challenge.
+func TestCaptchaPrompt(t *testing.T) {
+	authInfo, err := os.ReadFile("../../test/parity/testdata/auth_info_response.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var replayed []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case constants.AuthInfoPath:
+			_, _ = w.Write(authInfo)
+		case constants.AuthPath:
+			mu.Lock()
+			replayed = append(replayed, r.Header.Get("x-pm-human-verification-token"))
+			mu.Unlock()
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"Code":9001,"Details":{"HumanVerificationToken":"tok-123","HumanVerificationMethods":["captcha","email"]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"Code":1000}`))
+		}
+	}))
+	defer api.Close()
+
+	term := startInTerminal(t, buildBinary(t), "--api-url", api.URL, "--username", "alice", "--password", "pw",
+		"--no-session", "--list-configs")
+	term.expect(t, "https://verify.proton.me/?methods=captcha&token=tok-123")
+	term.expect(t, "Press Enter")
+	term.send(t, "\r")
+	term.expect(t, "CAPTCHA not accepted")
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(replayed, []string{"", "tok-123"}) {
+		t.Errorf("verification tokens sent = %q, want none then the challenge", replayed)
+	}
+}
+
+func buildBinary(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "pwg")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil { //nolint:gosec // test build into a temp dir
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	return bin
 }
 
 // terminal collects what the program prints to its terminal.

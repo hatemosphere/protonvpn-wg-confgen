@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -128,8 +130,7 @@ func (c *Client) Authenticate() (*api.Session, error) {
 		return nil, err
 	}
 
-	// Perform fresh authentication
-	session, err := c.performFreshAuth()
+	session, err := c.loginWithVerification()
 	if err != nil {
 		return nil, err
 	}
@@ -351,22 +352,29 @@ func readPasswordStdin(input io.Reader) (string, error) {
 	return password, nil
 }
 
-func (c *Client) get2FACode() (string, error) {
-	input := os.Stdin
-	if c.config.PasswordStdin {
-		// Stdin belongs to the password producer. Ask for TOTP separately on
-		// the controlling terminal so a password pipe still supports 2FA.
-		terminal := "/dev/tty"
-		if runtime.GOOS == "windows" {
-			terminal = "CONIN$"
-		}
-		tty, err := os.Open(terminal)
-		if err != nil {
-			return "", fmt.Errorf("2FA requires a controlling terminal with --password-stdin; retry using interactive login: %w", err)
-		}
-		defer func() { _ = tty.Close() }()
-		input = tty
+// promptInput is where a person answers a prompt: stdin, or the controlling
+// terminal when stdin belongs to the --password-stdin producer.
+func (c *Client) promptInput() (*os.File, func(), error) {
+	if !c.config.PasswordStdin {
+		return os.Stdin, func() {}, nil
 	}
+	terminal := "/dev/tty"
+	if runtime.GOOS == "windows" {
+		terminal = "CONIN$"
+	}
+	tty, err := os.Open(terminal)
+	if err != nil {
+		return nil, nil, err
+	}
+	return tty, func() { _ = tty.Close() }, nil
+}
+
+func (c *Client) get2FACode() (string, error) {
+	input, closeInput, err := c.promptInput()
+	if err != nil {
+		return "", fmt.Errorf("2FA requires a controlling terminal with --password-stdin; retry using interactive login: %w", err)
+	}
+	defer closeInput()
 	fmt.Print("2FA Code: ")
 	reader := bufio.NewReader(input)
 	code, err := reader.ReadString('\n')
@@ -443,7 +451,7 @@ func (c *Client) sendAuthRequest(authReq api.Body) (*api.Session, error) {
 	}
 
 	if session.Code == CodeCaptchaRequired {
-		return nil, captchaError(&session, c.config.APIURL)
+		return nil, &CaptchaError{Token: session.Details.HumanVerificationToken, Methods: session.Details.HumanVerificationMethods}
 	}
 
 	if session.Code != CodeSuccess {
@@ -456,46 +464,78 @@ func (c *Client) sendAuthRequest(authReq api.Body) (*api.Session, error) {
 	return &session, nil
 }
 
-// captchaError explains a 9001 response and points at the CAPTCHA widget for
-// this API entry point.
-//
-// The widget emits "<challenge>:<solved-response>" (see sendToken in the page
-// it serves), and that combined string is what the API accepts back. Replaying
-// the bare challenge token just earns a fresh challenge.
-func captchaError(session *api.Session, apiURL string) error {
-	msg := "CAPTCHA verification required by Proton (code 9001)"
-	if methods := session.Details.HumanVerificationMethods; len(methods) > 0 {
-		msg += fmt.Sprintf("\nAccepted verification methods: %s", strings.Join(methods, ", "))
+// CaptchaError is Proton's code 9001: it wants a person to solve a CAPTCHA
+// before it lets this login through.
+type CaptchaError struct {
+	Token   string
+	Methods []string
+}
+
+// solvable reports whether the challenge can be solved on Proton's
+// verification page. A code sent by email or SMS cannot: it is checked by a
+// flow this tool has no part in.
+func (e *CaptchaError) solvable() bool {
+	return e.Token != "" && (len(e.Methods) == 0 || slices.Contains(e.Methods, constants.HVMethodCaptcha))
+}
+
+// verifyPage is Proton's verification page for the challenge. Opened as an
+// ordinary tab rather than embedded, it redeems the solved CAPTCHA against
+// the challenge token itself (submitExternalCaptcha in WebClients'
+// applications/verify), so retrying with the bare challenge token passes.
+func verifyPage(token string) string {
+	return constants.VerifyPageURL + "?" + url.Values{
+		"methods": {constants.HVMethodCaptcha},
+		"token":   {token},
+	}.Encode()
+}
+
+func (e *CaptchaError) Error() string {
+	msg := "CAPTCHA verification required by Proton (code 9001)\n\n"
+	switch {
+	case e.solvable():
+		msg += "Solve it in a browser, on any device:\n\n" +
+			"  " + verifyPage(e.Token) + "\n\n" +
+			"then run again with --hv-token " + e.Token + "\n" +
+			"or with " + constants.HVTokenEnv + " set to it. Challenges expire: if that reports\n" +
+			"9001 again, start over from the new page.\n\n"
+	case e.Token != "":
+		msg += "Proton offers only " + strings.Join(e.Methods, ", ") + ", which cannot be completed from here.\n\n"
+	}
+	return msg + "Proton challenges logins that look automated, most often from datacenter\n" +
+		"or VPS addresses. Signing in once at https://account.proton.me from the\n" +
+		"same network, or retrying from a residential connection, may also clear it."
+}
+
+// loginWithVerification signs in, and when Proton answers with a CAPTCHA and a
+// person is at the terminal, sends them to the verification page and signs in
+// again with the challenge once they have solved it. Anywhere else the
+// CaptchaError tells them how to do the same across two runs.
+func (c *Client) loginWithVerification() (*api.Session, error) {
+	session, err := c.performFreshAuth()
+	var hv *CaptchaError
+	if !errors.As(err, &hv) || c.config.HVToken != "" || !hv.solvable() {
+		return session, err
+	}
+	input, closeInput, inputErr := c.promptInput()
+	if inputErr != nil {
+		return nil, err
+	}
+	defer closeInput()
+	if !term.IsTerminal(int(input.Fd())) {
+		return nil, err
 	}
 
-	if token := session.Details.HumanVerificationToken; token != "" {
-		return errors.New(msg + "\n\n" +
-			"Solve the CAPTCHA in a browser, then replay the token it produces:\n\n" +
-			"  1. Open " + apiURL + constants.CaptchaPath + "?Token=" + token + "\n" +
-			"  2. Paste this in the browser console BEFORE solving, so the result is\n" +
-			"     not lost among messages from browser extensions:\n" +
-			"       window.addEventListener('message', e => {\n" +
-			"         const t = e.data?.type\n" +
-			"         if (t === 'pm_captcha' || t === 'proton_captcha')\n" +
-			"           console.log('HV TOKEN:', e.data.token)\n" +
-			"       })\n" +
-			"  3. Solve the CAPTCHA. The logged token looks like\n" +
-			"       " + token + ":<long-response>\n" +
-			"     that is, the challenge above, a colon, then the solved response.\n" +
-			"  4. Re-run with the whole string, quoted, as --hv-token, or export it as\n" +
-			"     " + constants.HVTokenEnv + " to keep it out of shell history:\n" +
-			"       --hv-token '" + token + ":<long-response>'\n\n" +
-			"Challenge tokens expire, so if step 4 reports 9001 again, start over\n" +
-			"from the fresh token in the new error.\n\n" +
-			"Proton challenges logins that look automated, most often from datacenter\n" +
-			"or VPS addresses. Signing in once at https://account.proton.me from the\n" +
-			"same network, or retrying from a residential connection, may also clear it.")
+	fmt.Printf("Proton wants to confirm you are human (code 9001). Solve the CAPTCHA\n"+
+		"on this page, on any device:\n\n  %s\n\nPress Enter once it says you are verified: ", verifyPage(hv.Token))
+	if _, readErr := bufio.NewReader(input).ReadString('\n'); readErr != nil {
+		return nil, err
 	}
-
-	return errors.New(msg + "\n" +
-		"Proton returned no verification token, so the challenge cannot be replayed.\n" +
-		"Signing in once at https://account.proton.me from the same network, or\n" +
-		"retrying from a residential connection, may clear it.")
+	c.config.HVToken = hv.Token
+	session, err = c.performFreshAuth()
+	if errors.As(err, &hv) {
+		return nil, fmt.Errorf("CAPTCHA not accepted by Proton (code 9001): solve it fully on the page, then run again")
+	}
+	return session, err
 }
 
 // submit2FA submits a 2FA code to upgrade the session with additional scopes (like VPN)
