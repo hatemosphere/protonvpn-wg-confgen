@@ -19,6 +19,8 @@ import socket
 import threading
 import zlib
 
+from fido2.webauthn import CollectedClientData
+from proton.session.api import Fido2Assertion
 from proton.session.environments import ProdEnvironment
 from proton.vpn.core.session_holder import ClientTypeMetadata, SessionHolder
 from proton.vpn.session import VPNSession
@@ -30,6 +32,10 @@ PORT, TLS_PORT, LIVE_PORT, LIVE_V2_PORT = 18201, 18202, 18203, 18204
 # Stands in for the StatusID of the live server list, which changes over time.
 STATUS_ID = b"00000000-0000-0000-0000-000000000000"
 USERNAME, PASSWORD = "parityuser", "parity-password"
+# A security key challenge as /auth returns it in 2FA.FIDO2. No key is
+# involved: the assertion is fixed bytes, what is recorded is how the client
+# writes the client data and the /auth/2fa answer around it.
+FIDO2 = json.loads((OUT / "fido2_challenge.json").read_bytes())
 
 
 def respond(path: str) -> bytes:
@@ -226,6 +232,15 @@ async def main():
     session = new_session(base)
     authenticate(session)
     await session.provide_2fa_code("123456")
+    public_key = FIDO2["AuthenticationOptions"]["publicKey"]
+    # What DefaultClientDataCollector hands the key for this relying party.
+    client_data = CollectedClientData.create(type="webauthn.get", challenge=bytes(public_key["challenge"]),
+                                             origin="https://" + public_key["rpId"])
+    (OUT / "fido2_client_data.json").write_bytes(client_data)
+    setattr(session, "_Session__2FA", {"Enabled": 2, "FIDO2": FIDO2})
+    await session.provide_2fa_fido2(Fido2Assertion(
+        client_data=client_data, authenticator_data=bytes(range(37)), signature=bytes(range(70)),
+        credential_id=bytes(public_key["allowCredentials"][0]["id"])))
     await session.async_refresh()
 
     # What the client fetches right after a successful login. These need real
@@ -246,7 +261,7 @@ async def main():
     await asyncio.sleep(0.3)
 
     # Every new session probes the transport first, hence the second ping.
-    names = ["ping", "auth_info", "auth", None, "auth_2fa", "auth_refresh"]
+    names = ["ping", "auth_info", "auth", None, "auth_2fa", "auth_2fa_fido2", "auth_refresh"]
     assert len(records) == len(names), f"expected {len(names)} requests, recorded {len(records)}"
     for name, raw in zip(names, records):
         print(raw.split(b"\r\n")[0].decode(), "->", name)

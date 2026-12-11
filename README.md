@@ -29,7 +29,7 @@ I wanted to automatically rotate VPN servers on my private HTPC Linux host runni
 
 ## Features
 
-- Username/password login with SRP, including TOTP 2FA; password from a prompt, a flag, or stdin for password managers
+- Username/password login with SRP, including 2FA with an authenticator app or a FIDO2 security key; password from a prompt, a flag, or stdin for password managers
 - Session persistence and automatic refresh, so headless runs only need the password once
 - Picks the best server the way the official clients do: lowest `Score`, computed for your location when Proton serves the v2 server list
 - Filters by country, tier, P2P, and Secure Core, or targets one server by name
@@ -332,7 +332,13 @@ Configurations are IPv4-only by default. `--ipv6` additionally assigns the IPv6 
 
 This tool requires an account in [single password mode](https://proton.me/support/single-password), the default for new Proton accounts. Legacy 2-password accounts (separate login and mailbox passwords) must switch first.
 
-**2FA is TOTP-only.** Authenticator apps work; FIDO2/WebAuthn security keys do not, because they need browser or platform APIs for the challenge-response protocol. If a security key is your only second factor, either add TOTP in your [account security settings](https://account.proton.me/u/0/vpn/account-password) or use a key that also does TOTP, such as a YubiKey with Yubico Authenticator.
+**2FA**: authenticator app codes and FIDO2 security keys both work. With both set up, press Enter at the code prompt to use the key; a PIN is asked only if the key or Proton requires one. Keys are reached directly over USB, as the official Linux client does:
+
+- Linux: your user needs access to the key's `hidraw` device, which the udev rules shipped with your distribution's `libfido2` (or `u2f-udev`) package grant.
+- macOS: works as is.
+- Windows only lets administrators reach a key directly: run from an elevated terminal, or use a code.
+
+Passkeys on a phone and keys over Bluetooth or NFC are not supported.
 
 ### CAPTCHA (error 9001)
 

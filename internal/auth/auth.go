@@ -3,7 +3,9 @@ package auth
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +20,7 @@ import (
 	"protonvpn-wg-confgen/internal/api"
 	"protonvpn-wg-confgen/internal/config"
 	"protonvpn-wg-confgen/internal/constants"
+	"protonvpn-wg-confgen/internal/fido"
 	"protonvpn-wg-confgen/internal/timeutil"
 	"protonvpn-wg-confgen/internal/validation"
 
@@ -246,12 +249,12 @@ func (c *Client) upgradeSessionIfNeeded(session *api.Session) error {
 	}
 
 	fmt.Println("Session lacks VPN scope - 2FA verification required to upgrade session...")
-	code, err := c.get2FACode()
+	answer, err := c.secondFactor(session)
 	if err != nil {
-		return fmt.Errorf("failed to get 2FA code: %w", err)
+		return err
 	}
 
-	updatedScopes, err := c.submit2FA(session, code)
+	updatedScopes, err := c.submit2FA(session, answer)
 	if err != nil {
 		return fmt.Errorf("2FA verification failed: %w", err)
 	}
@@ -369,13 +372,43 @@ func (c *Client) promptInput() (*os.File, func(), error) {
 	return tty, func() { _ = tty.Close() }, nil
 }
 
-func (c *Client) get2FACode() (string, error) {
+// Second factors, as the bitfield Proton returns in 2FA.Enabled.
+const (
+	twoFATOTP  = 1
+	twoFAFIDO2 = 2
+)
+
+// secondFactor asks for whichever second factor the account has: an
+// authenticator app code, a security key, or a choice between them.
+func (c *Client) secondFactor(session *api.Session) (api.Body, error) {
+	tfa := session.TwoFA
+	hasKey := tfa.Enabled&twoFAFIDO2 != 0 && len(tfa.FIDO2.RegisteredKeys) > 0 &&
+		len(tfa.FIDO2.AuthenticationOptions) > 0 && string(tfa.FIDO2.AuthenticationOptions) != "null"
+	if hasKey && tfa.Enabled&twoFATOTP == 0 {
+		return c.securityKey(session)
+	}
+
+	prompt := "2FA Code: "
+	if hasKey {
+		prompt = "2FA code, or Enter to use your security key: "
+	}
+	code, err := c.get2FACode(prompt, hasKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get 2FA code: %w", err)
+	}
+	if code == "" {
+		return c.securityKey(session)
+	}
+	return api.Body{{Key: "TwoFactorCode", Value: code}}, nil
+}
+
+func (c *Client) get2FACode(prompt string, allowEmpty bool) (string, error) {
 	input, closeInput, err := c.promptInput()
 	if err != nil {
 		return "", fmt.Errorf("2FA requires a controlling terminal with --password-stdin; retry using interactive login: %w", err)
 	}
 	defer closeInput()
-	fmt.Print("2FA Code: ")
+	fmt.Print(prompt)
 	reader := bufio.NewReader(input)
 	code, err := reader.ReadString('\n')
 	if err != nil {
@@ -383,20 +416,71 @@ func (c *Client) get2FACode() (string, error) {
 	}
 	code = strings.TrimSpace(code)
 
-	// Validate that code is numeric (TOTP codes are 6 digits)
 	if code == "" {
+		if allowEmpty {
+			return "", nil
+		}
 		return "", fmt.Errorf("2FA code cannot be empty")
 	}
-
 	for _, c := range code {
 		if c < '0' || c > '9' {
-			return "", fmt.Errorf("2FA code must be numeric (TOTP only).\n" +
-				"FIDO2/WebAuthn security keys are not supported.\n" +
-				"Please ensure you have TOTP (authenticator app) configured as your 2FA method")
+			return "", fmt.Errorf("2FA code must be the numeric code from your authenticator app")
 		}
 	}
-
 	return code, nil
+}
+
+// securityKey answers the challenge with a USB security key.
+func (c *Client) securityKey(session *api.Session) (api.Body, error) {
+	apiURL, err := url.Parse(c.config.APIURL)
+	if err != nil {
+		return nil, err
+	}
+	options := session.TwoFA.FIDO2.AuthenticationOptions
+	assertion, err := fido.Assert(context.Background(), options, apiURL.Hostname(), fido.Prompts{
+		Touch: func() { fmt.Println("Touch your security key...") },
+		PIN:   c.readKeyPIN,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("security key: %w", err)
+	}
+	return fido2Answer(options, &assertion)
+}
+
+// fido2Answer is the /auth/2fa body for an assertion, shaped as the official
+// client's async_validate_2fa_fido2 sends it: the challenge echoed back as
+// received, the binary parts in base64 and the credential as a list of bytes.
+func fido2Answer(options json.RawMessage, a *fido.Assertion) (api.Body, error) {
+	echoed, err := api.OrderedJSON(options)
+	if err != nil {
+		return nil, fmt.Errorf("unreadable security key challenge: %w", err)
+	}
+	credential := make([]any, len(a.CredentialID))
+	for i, b := range a.CredentialID {
+		credential[i] = int(b)
+	}
+	return api.Body{{Key: "FIDO2", Value: api.Body{
+		{Key: "AuthenticationOptions", Value: echoed},
+		{Key: "ClientData", Value: base64.StdEncoding.EncodeToString(a.ClientData)},
+		{Key: "AuthenticatorData", Value: base64.StdEncoding.EncodeToString(a.AuthenticatorData)},
+		{Key: "Signature", Value: base64.StdEncoding.EncodeToString(a.Signature)},
+		{Key: "CredentialID", Value: credential},
+	}}}, nil
+}
+
+func (c *Client) readKeyPIN() (string, error) {
+	input, closeInput, err := c.promptInput()
+	if err != nil {
+		return "", fmt.Errorf("the security key PIN needs a terminal: %w", err)
+	}
+	defer closeInput()
+	fmt.Print("Security key PIN: ")
+	pin, err := term.ReadPassword(int(input.Fd()))
+	fmt.Println()
+	if err != nil {
+		return "", fmt.Errorf("error reading the security key PIN: %w", err)
+	}
+	return string(pin), nil
 }
 
 func (c *Client) getAuthInfo() (*api.AuthInfoResponse, error) {
@@ -539,9 +623,8 @@ func (c *Client) loginWithVerification() (*api.Session, error) {
 }
 
 // submit2FA submits a 2FA code to upgrade the session with additional scopes (like VPN)
-func (c *Client) submit2FA(session *api.Session, code string) ([]string, error) {
-	req, err := api.NewRequest(http.MethodPost, c.config.APIURL+constants.TwoFAPath,
-		api.Body{{Key: "TwoFactorCode", Value: code}}, session)
+func (c *Client) submit2FA(session *api.Session, answer api.Body) ([]string, error) {
+	req, err := api.NewRequest(http.MethodPost, c.config.APIURL+constants.TwoFAPath, answer, session)
 	if err != nil {
 		return nil, err
 	}

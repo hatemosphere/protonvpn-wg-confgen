@@ -58,6 +58,15 @@ func writePyValue(buf *bytes.Buffer, v any) {
 			writePyValue(buf, f.Value)
 		}
 		buf.WriteByte('}')
+	case []any:
+		buf.WriteByte('[')
+		for i, item := range v {
+			if i > 0 {
+				buf.WriteString(", ")
+			}
+			writePyValue(buf, item)
+		}
+		buf.WriteByte(']')
 	case string:
 		writePyString(buf, v)
 	case bool:
@@ -104,6 +113,57 @@ func writePyString(buf *bytes.Buffer, s string) {
 		}
 	}
 	buf.WriteByte('"')
+}
+
+// OrderedJSON decodes a JSON value with objects as Body, so that a structure
+// the server sent can go back to it in the order and spacing Python's
+// json.dumps gives it.
+func OrderedJSON(raw []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	v, err := decodeOrdered(dec)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("trailing data after JSON value")
+	}
+	return v, nil
+}
+
+func decodeOrdered(dec *json.Decoder) (any, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	switch tok {
+	case json.Delim('{'):
+		body := Body{}
+		for dec.More() {
+			key, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			value, err := decodeOrdered(dec)
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, Field{Key: key.(string), Value: value})
+		}
+		_, err := dec.Token()
+		return body, err
+	case json.Delim('['):
+		list := []any{}
+		for dec.More() {
+			value, err := decodeOrdered(dec)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, value)
+		}
+		_, err := dec.Token()
+		return list, err
+	}
+	return tok, nil
 }
 
 // headerOrder is the order aiohttp emits headers in, after the Host line: the

@@ -1,0 +1,13 @@
+POST /auth/2fa HTTP/1.1
+Host: 127.0.0.1:18201
+x-pm-appversion: linux-vpn-gui@6.3.0+aarch64
+User-Agent: ProtonVPN/6.3.0 (Linux; ubuntu/26.04)
+x-pm-uid: UIDVALUE
+Authorization: Bearer TOKENVALUE
+x-pm-timezone: Europe/Zurich
+Accept: */*
+Accept-Encoding: gzip, deflate, zstd
+Content-Length: 887
+Content-Type: application/json
+
+{"FIDO2": {"AuthenticationOptions": {"publicKey": {"timeout": 60000, "challenge": [11, 48, 85, 122, 159, 196, 233, 14, 51, 88, 125, 162, 199, 236, 17, 54, 91, 128, 165, 202, 239, 20, 57, 94, 131, 168, 205, 242, 23, 60, 97, 134], "userVerification": "discouraged", "rpId": "proton.me", "allowCredentials": [{"id": [7, 60, 113, 166, 219, 16, 69, 122, 175, 228, 25, 78, 131, 184, 237, 34], "type": "public-key"}]}}, "ClientData": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQ3pCVmVwX0U2UTR6V0gyaXgtd1JObHVBcGNydkZEbGVnNmpOOGhjOFlZWSIsIm9yaWdpbiI6Imh0dHBzOi8vcHJvdG9uLm1lIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ==", "AuthenticatorData": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJA==", "Signature": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERQ==", "CredentialID": [7, 60, 113, 166, 219, 16, 69, 122, 175, 228, 25, 78, 131, 184, 237, 34]}}
