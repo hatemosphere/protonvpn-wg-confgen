@@ -3,6 +3,7 @@ package auth
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 
 	"protonvpn-wg-confgen/internal/api"
 	"protonvpn-wg-confgen/internal/config"
+	"protonvpn-wg-confgen/internal/fido"
 	"protonvpn-wg-confgen/internal/vpn"
 )
 
@@ -29,6 +31,8 @@ const (
 	parityUser = "parityuser"
 	// The StatusID test/parity/official.py puts in place of the live one.
 	statusID = "00000000-0000-0000-0000-000000000000"
+	// The refresh token test/parity/official.py gives its sessions.
+	refreshValue = "REFRESHVALUE"
 )
 
 // recorder is a raw TCP server: it keeps every request exactly as received and
@@ -152,6 +156,12 @@ func systemHasTimezone() bool {
 	return err == nil && strings.Contains(filepath.ToSlash(path), "zoneinfo/")
 }
 
+// establishedSession is a logged-in session with the tokens
+// test/parity/official.py gives its sessions.
+func establishedSession() *api.Session {
+	return &api.Session{UID: "UIDVALUE", AccessToken: "TOKENVALUE", RefreshToken: refreshValue}
+}
+
 func assertGolden(t *testing.T, name string, got []byte) {
 	t.Helper()
 	want, err := os.ReadFile(filepath.Join(goldenDir, name+".http")) //nolint:gosec // G304: fixed testdata path
@@ -186,13 +196,13 @@ func TestLoginMatchesOfficialClient(t *testing.T) {
 func TestAuthenticatedRequestsMatchOfficialClient(t *testing.T) {
 	rec := newRecorder(t, false)
 	cfg := &config.Config{APIURL: rec.url(), Username: parityUser, NoSession: true}
-	session := &api.Session{UID: "UIDVALUE", AccessToken: "TOKENVALUE", RefreshToken: "REFRESHVALUE"}
+	session := establishedSession()
 	client := NewClient(cfg)
 
 	if _, err := vpn.NewClient(cfg, session).GetServers(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.submit2FA(session, "123456"); err != nil {
+	if _, err := client.submit2FA(session, api.Body{{Key: "TwoFactorCode", Value: "123456"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := RefreshSession(client.httpClient, cfg.APIURL, session); err != nil {
@@ -203,6 +213,48 @@ func TestAuthenticatedRequestsMatchOfficialClient(t *testing.T) {
 	for i, name := range []string{"sync_location", "sync_features", "sync_logicals", "auth_2fa", "auth_refresh"} {
 		assertGolden(t, name, requests[i])
 	}
+}
+
+// TestSecurityKeyAnswerMatchesOfficialClient covers the /auth/2fa answer to a
+// security key challenge, with the fixed assertion test/parity/official.py
+// hands the official client.
+func TestSecurityKeyAnswerMatchesOfficialClient(t *testing.T) {
+	var challenge struct{ AuthenticationOptions json.RawMessage }
+	raw, err := os.ReadFile(filepath.Join(goldenDir, "fido2_challenge.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &challenge); err != nil {
+		t.Fatal(err)
+	}
+	clientData, err := os.ReadFile(filepath.Join(goldenDir, "fido2_client_data.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq := func(n int) []byte {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = byte(i)
+		}
+		return b
+	}
+	answer, err := fido2Answer(challenge.AuthenticationOptions, &fido.Assertion{
+		ClientData:        clientData,
+		AuthenticatorData: seq(37),
+		Signature:         seq(70),
+		CredentialID:      []byte{7, 60, 113, 166, 219, 16, 69, 122, 175, 228, 25, 78, 131, 184, 237, 34},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := newRecorder(t, false)
+	cfg := &config.Config{APIURL: rec.url(), Username: parityUser, NoSession: true}
+	session := establishedSession()
+	if _, err := NewClient(cfg).submit2FA(session, answer); err != nil {
+		t.Fatal(err)
+	}
+	assertGolden(t, "auth_2fa_fido2", rec.take(t, 1)[0])
 }
 
 // TestPostLoginSyncMatchesOfficialClient covers what follows a successful
@@ -219,7 +271,7 @@ func TestPostLoginSyncMatchesOfficialClient(t *testing.T) {
 		t.Run(tc.order, func(t *testing.T) {
 			rec := newRecorder(t, tc.binaryStatus)
 			cfg := &config.Config{APIURL: rec.url(), Username: parityUser, NoSession: true}
-			session := &api.Session{UID: "UIDVALUE", AccessToken: "TOKENVALUE", RefreshToken: "REFRESHVALUE"}
+			session := establishedSession()
 
 			vpn.NewClient(cfg, session).SyncSession()
 

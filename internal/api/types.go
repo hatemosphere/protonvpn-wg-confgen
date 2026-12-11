@@ -39,6 +39,12 @@ type Session struct {
 	TwoFA        struct {
 		Enabled int `json:"Enabled"`
 		TOTP    int `json:"TOTP"`
+		FIDO2   struct {
+			AuthenticationOptions json.RawMessage `json:"AuthenticationOptions"`
+			RegisteredKeys        []struct {
+				Name string `json:"Name"`
+			} `json:"RegisteredKeys"`
+		} `json:"FIDO2"`
 	} `json:"2FA"`
 	Details ErrorDetails `json:"Details"`
 }
