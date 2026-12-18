@@ -7,9 +7,9 @@ require (
 	github.com/ProtonVPN/go-vpn-lib v0.0.0-20260331132522-9440653831b0
 	github.com/klauspost/compress v1.20.5
 	github.com/refraction-networking/utls v1.8.2
-	github.com/telesma-app/ctap v0.53.1
+	github.com/telesma-app/ctap v0.53.4
 	golang.org/x/sys v0.51.0
-	golang.org/x/term v0.48.0
+	golang.org/x/term v0.49.0
 )
 
 require (
@@ -22,8 +22,8 @@ require (
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/fxamacker/cbor/v2 v2.10.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
-	github.com/telesma-app/hid v0.14.1 // indirect
+	github.com/telesma-app/hid v0.14.2 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )
