@@ -325,10 +325,15 @@ func applyLoads(servers []api.LogicalServer, status []byte, loc *location) error
 // the account's tier, which it returns (nil when the call failed), the
 // location, the flags and the server list; the rest exists so that a login
 // here is followed by the same traffic as a login there. Failures are ignored,
-// as nothing depends on these calls succeeding.
-func (c *Client) SyncSession() *int {
+// as nothing depends on these calls succeeding, except a code 9001 on the
+// account info: Proton holds the session until a person verifies, and the
+// official client stops there. That comes back as an *api.VerificationError.
+func (c *Client) SyncSession() (*int, error) {
 	var discard struct{}
-	var account api.VPNAccount
+	var account struct {
+		api.VPNAccount
+		Details api.ErrorDetails `json:"Details"`
+	}
 	var loginCert api.VPNInfo
 	var loc *location
 	var wg sync.WaitGroup
@@ -367,6 +372,13 @@ func (c *Client) SyncSession() *int {
 	}()
 	wg.Wait()
 
+	if account.Code == api.CodeHumanVerification {
+		if loginCert.SerialNumber != "" {
+			_ = c.RevokeCertificate(loginCert.SerialNumber)
+		}
+		return nil, &api.VerificationError{Details: account.Details, Held: true}
+	}
+
 	v2 := c.binaryServerStatus()
 	if loc != nil {
 		_, _ = c.fetchServers(loc, v2)
@@ -377,9 +389,9 @@ func (c *Client) SyncSession() *int {
 		_ = c.RevokeCertificate(loginCert.SerialNumber)
 	}
 	if !constants.IsSuccessCode(account.Code) {
-		return nil
+		return nil, nil
 	}
-	return account.VPN.MaxTier
+	return account.VPN.MaxTier, nil
 }
 
 // ListCertificates fetches the certificates on the account, paginating via

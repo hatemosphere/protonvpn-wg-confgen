@@ -1,0 +1,13 @@
+POST /auth HTTP/1.1
+Host: 127.0.0.1:18201
+x-pm-appversion: linux-vpn-gui@7.0.0+aarch64
+User-Agent: ProtonVPN/7.0.0 (Linux; ubuntu/26.04)
+x-pm-timezone: Europe/Zurich
+x-pm-human-verification-token: hv-token
+x-pm-human-verification-token-type: ownership-email,ownership-sms
+Accept: */*
+Accept-Encoding: gzip, deflate, zstd
+Content-Length: 806
+Content-Type: application/json
+
+{"Username": "parityuser", "ClientEphemeral": "1IsdRZU1c6nXFE5/WAUFokd7ZUl2rIS/ZEJ/oSlUKCkMqeP076VeHxuW1GeLVI1B54P8ZjADUohm3UkgWg3d7YG73rmqLI3680SPM43YFUJZkxjQ0pYV4dqQ7fw6iVL2QAWpas3SmxZObRX/1a1VPJ0WsfNZPz/cbTMQnYd2wZdoIxYWZelY1z5m9cC/Fsd0uB1Y9bL6n9YXw72WCygqTZVNe1A9vxyj9cLkknY29UNxjgd7ahiWTtaY3KEt/PxYyMwPVxKUXP2dAER7P1UvL3nBLI4dgMGlq53XBKXF0uSXu22+Ql3AViP8ntGVu5qmrvvlX6uO9Y20qsWd83ZOdg==", "ClientProof": "sCjlHLxenDUCfZoO7TZhNdl9+bTP4/mWOcMxiPLOkld/UQEWGWBjpCknT0BFF/YFDKgUd2jhYGQd/6VIr/KLabajT7bLWtnbfjmIlyEyj79u0RiQmgiU8MJjjWGKpREd5FVFMcb0ZTLKjbq+pdk8GAPZcSdZ3QViFzbKZTirZAMFfaykJDUetHl26QU5wzEZU8Po50dYIf/JL/uPbMMbjrM+4BTpplGmyKHJs3GVQhIqKydnE7lZC86cpV81BWWfygNuXFju5GOlEGzKM8HtDlUoPC54HaY93a3vkhnQaW6erjEUZKnT8e+EBpL2nME4irKOF6d9XeJqti2kd7/V1g==", "SRPSession": "9f2fdc8b19427e8d0d66e0ec4fc6a2c5"}

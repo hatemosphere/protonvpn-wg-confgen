@@ -4,6 +4,7 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -52,8 +53,9 @@ func run() error {
 
 	vpnClient := vpn.NewClient(cfg, session)
 	if authClient.FreshLogin {
-		// The official client loads its session data right after signing in.
-		authClient.SetMaxTier(vpnClient.SyncSession(), session)
+		if err := loadSession(authClient, vpnClient, session); err != nil {
+			return fmt.Errorf("authentication failed: %w", err)
+		}
 	}
 	cfg.MaxTier = authClient.MaxTier
 
@@ -73,6 +75,24 @@ func run() error {
 	default:
 		return generateConfig(cfg, vpnClient)
 	}
+}
+
+// loadSession loads the session data right after a sign-in, as the official
+// client does. Proton may hold a sign-in until a person verifies; that is
+// handled here and the data loaded again.
+func loadSession(authClient *auth.Client, vpnClient *vpn.Client, session *api.Session) error {
+	tier, err := vpnClient.SyncSession()
+	var held *api.VerificationError
+	if errors.As(err, &held) {
+		if err = authClient.ReleaseHeld(session, held); err == nil {
+			tier, err = vpnClient.SyncSession()
+		}
+	}
+	if err != nil {
+		return err
+	}
+	authClient.SetMaxTier(tier, session)
+	return nil
 }
 
 func generateConfig(cfg *config.Config, vpnClient *vpn.Client) error {

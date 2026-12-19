@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +17,11 @@ import (
 	"testing"
 	"time"
 
+	pwgapi "protonvpn-wg-confgen/internal/api"
+	"protonvpn-wg-confgen/internal/auth"
 	"protonvpn-wg-confgen/internal/constants"
+
+	"github.com/ProtonMail/go-srp"
 )
 
 // TestInteractivePrompts runs the binary in a real terminal, a pty or a
@@ -88,13 +93,161 @@ func TestCaptchaPrompt(t *testing.T) {
 	term.expect(t, "https://verify.proton.me/?methods=captcha&token=tok-123")
 	term.expect(t, "Press Enter")
 	term.send(t, "\r")
-	term.expect(t, "CAPTCHA not accepted")
+	term.expect(t, "still asks for a human verification")
 
 	mu.Lock()
 	defer mu.Unlock()
 	if !slices.Equal(replayed, []string{"", "tok-123"}) {
 		t.Errorf("verification tokens sent = %q, want none then the challenge", replayed)
 	}
+}
+
+// TestHeldSignInPrompt covers a sign-in Proton accepts but holds until a
+// person verifies: the person is sent to the page the API names, and the
+// session is released with the token and the recovery method it offered.
+func TestHeldSignInPrompt(t *testing.T) {
+	fake := newFakeSRP(t, "pw")
+	var mu sync.Mutex
+	var released []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case constants.AuthInfoPath:
+			_, _ = w.Write(fake.info)
+		case constants.AuthPath:
+			_, _ = w.Write(fake.answer(t, r))
+		case constants.VPNInfoPath:
+			if token := r.Header.Get("x-pm-human-verification-token"); token != "" {
+				released = append(released, token, r.Header.Get("x-pm-human-verification-token-type"))
+			}
+			if len(released) == 0 {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = w.Write([]byte(`{"Code":9001,"Details":{"HumanVerificationToken":"tok-9",` +
+					`"WebUrl":"https://verify.proton.me/?methods=ownership-email&token=tok-9"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"Code":1000,"VPN":{"MaxTier":2}}`))
+		default:
+			_, _ = w.Write([]byte(`{"Code":1000}`))
+		}
+	}))
+	defer api.Close()
+
+	term := startInTerminal(t, buildBinary(t), "--api-url", api.URL, "--username", "alice", "--password", "pw",
+		"--no-session", "--list-configs")
+	term.expect(t, "https://verify.proton.me/?methods=ownership-email&token=tok-9")
+	term.expect(t, "Press Enter")
+	term.send(t, "\r")
+	term.expect(t, "No configurations found.")
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(released, []string{"tok-9", "ownership-email"}) {
+		t.Errorf("released with %q, want the token and ownership-email", released)
+	}
+}
+
+// TestHeldSignInRerun covers the run after a held sign-in that had no
+// terminal to wait in: the session that run saved is released with
+// --hv-token and --hv-type, without signing in again.
+func TestHeldSignInRerun(t *testing.T) {
+	bin := buildBinary(t) // before HOME moves, which go build uses too
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	held := &pwgapi.Session{UID: "uid", AccessToken: "token", RefreshToken: "refresh", ExpiresIn: 3600}
+	if err := auth.NewSessionStore().Save(held, "alice", 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var released []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.URL.Path == constants.AuthPath || r.URL.Path == constants.AuthInfoPath {
+			t.Errorf("signed in again: %s", r.URL.Path)
+		}
+		if token := r.Header.Get("x-pm-human-verification-token"); token != "" {
+			released = append(released, r.URL.Path, token, r.Header.Get("x-pm-human-verification-token-type"))
+		}
+		_, _ = w.Write([]byte(`{"Code":1000}`))
+	}))
+	defer srv.Close()
+
+	out, err := exec.Command(bin, "--api-url", srv.URL, "--username", "alice", //nolint:gosec // test binary
+		"--hv-token", "tok-9", "--hv-type", "ownership-email", "--list-configs").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "No configurations found.") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(released, []string{constants.VPNInfoPath, "tok-9", "ownership-email"}) {
+		t.Errorf("verification sent as %q, want once on %s", released, constants.VPNInfoPath)
+	}
+}
+
+// fakeSRP answers /auth/info and /auth like Proton does for a password, so
+// that a sign-in through the real SRP exchange succeeds.
+type fakeSRP struct {
+	info   []byte
+	server *srp.Server
+}
+
+func newFakeSRP(t *testing.T, password string) *fakeSRP {
+	t.Helper()
+	raw, err := os.ReadFile("../../test/parity/testdata/auth_info_response.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var info map[string]any
+	if err := json.Unmarshal(raw, &info); err != nil {
+		t.Fatal(err)
+	}
+	modulus, _ := info["Modulus"].(string)
+	saltB64, _ := info["Salt"].(string)
+	salt, err := base64.StdEncoding.DecodeString(saltB64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := srp.NewAuthForVerifier([]byte(password), modulus, salt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := client.GenerateVerifier(2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := srp.NewServerFromSigned(modulus, verifier, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ephemeral, err := server.GenerateChallenge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info["ServerEphemeral"] = base64.StdEncoding.EncodeToString(ephemeral)
+	out, err := json.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &fakeSRP{info: out, server: server}
+}
+
+func (f *fakeSRP) answer(t *testing.T, r *http.Request) []byte {
+	var proof struct{ ClientEphemeral, ClientProof string }
+	if err := json.NewDecoder(r.Body).Decode(&proof); err != nil {
+		t.Error(err)
+	}
+	ephemeral, _ := base64.StdEncoding.DecodeString(proof.ClientEphemeral)
+	clientProof, _ := base64.StdEncoding.DecodeString(proof.ClientProof)
+	serverProof, err := f.server.VerifyProofs(ephemeral, clientProof)
+	if err != nil {
+		t.Error(err)
+		return []byte(`{"Code":8002}`)
+	}
+	return []byte(`{"Code":1000,"UID":"uid","AccessToken":"token","RefreshToken":"refresh","Scopes":["vpn"],"ServerProof":"` +
+		base64.StdEncoding.EncodeToString(serverProof) + `"}`)
 }
 
 func buildBinary(t *testing.T) string {

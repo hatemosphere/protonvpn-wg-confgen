@@ -138,7 +138,8 @@ Flags are given as `--name value` or `--name=value`; the two forms are interchan
 | `clear-session` | `false` | Clear the saved session and re-authenticate |
 | `no-session` | `false` | Disable session persistence entirely |
 | `force-refresh` | `false` | Refresh the session even if it is not expiring soon |
-| `hv-token` | | CAPTCHA challenge to replay after solving it on Proton's verification page, see below. Falls back to `PROTONVPN_HV_TOKEN` |
+| `hv-token` | | Human verification token to send after completing it on Proton's page, see below. Falls back to `PROTONVPN_HV_TOKEN` |
+| `hv-type` | `captcha` | How the `hv-token` verification was completed, as the 9001 error prints it |
 | `api-url` | `https://vpn-api.proton.me` | ProtonVPN API base URL |
 
 ## Examples
@@ -340,29 +341,40 @@ This tool requires an account in [single password mode](https://proton.me/suppor
 
 Passkeys on a phone and keys over Bluetooth or NFC are not supported.
 
-### CAPTCHA (error 9001)
+### Human verification (error 9001)
 
-Proton challenges logins it considers automated, most often from datacenter/VPS
+Proton challenges sign-ins it considers automated, most often from datacenter/VPS
 addresses or a machine already connected to a VPN. This is not specific to this
-tool - the official clients hit the same challenge and solve it in an embedded
-webview.
+tool - the official clients hit the same challenge and send you to the same page.
 
-On a 9001 the tool prints a link to Proton's verification page,
-`https://verify.proton.me/?methods=captcha&token=<challenge>`. Open it in any
-browser, on any device - a phone works - and solve the CAPTCHA. The page
-redeems it with Proton itself, so nothing needs to be copied back:
+On a 9001 the tool prints the link to Proton's verification page. Open it in any
+browser, on any device - a phone works - and complete it: a CAPTCHA, or when
+Proton offers no CAPTCHA, a code sent to your recovery email or phone. The page
+records it with Proton itself, so nothing needs to be copied back:
 
 - In a terminal, the tool waits: press Enter once the page says you are
-  verified and the login carries on.
+  verified and the sign-in carries on.
 - Without one (cron, `--password-stdin` with no controlling terminal), it
-  exits with the link. Solve it, then run again with the challenge from the
-  link, as `--hv-token <challenge>` or `PROTONVPN_HV_TOKEN`.
+  exits with the link and the command to run once you have completed it:
+  `--hv-token <token>` (or `PROTONVPN_HV_TOKEN`), plus `--hv-type` when it
+  was not a CAPTCHA.
 
-Challenges expire, so if the retry reports 9001 again, start over from the new
-link. Only the `captcha` method can be done this way; `email` and `sms`
-deliver a code through a separate flow. Signing in once at account.proton.me
-from the same network, or retrying from a residential connection, may also clear
-the challenge.
+Proton may also accept the password and then hold the session until you verify,
+which it does for accounts without 2FA. The flow is the same; without a
+terminal, the rerun releases the saved session instead of signing in again, so
+keep session persistence on for it.
+
+Verifications expire and work once. If the retry reports 9001 or 12087, start
+over from the new link. Methods that send a code through a separate flow
+(`email`, `sms`) cannot be completed this way. Signing in once at
+account.proton.me from the same network, or retrying from a residential
+connection, may also clear the challenge.
+
+### App version rejected (error 5002 or 5003)
+
+The tool identifies as Proton's official Linux client. When Proton stops
+accepting the version it identifies as, every request fails with 5002 or 5003:
+update protonvpn-wg-confgen to a release that follows the current client.
 
 ### Password from a password manager
 

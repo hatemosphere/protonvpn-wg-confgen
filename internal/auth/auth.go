@@ -3,6 +3,7 @@ package auth
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -13,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -97,6 +97,15 @@ func (c *Client) tryExistingSession() (*api.Session, error) {
 
 	// Determine what to do with the saved session
 	switch {
+	case c.config.HVToken != "":
+		// A sign-in Proton held for a human verification, saved by the run
+		// that printed the token. Its data loads as after a fresh sign-in.
+		if err := c.release(savedSession, c.config.HVToken, c.verificationType()); err != nil {
+			return nil, err
+		}
+		c.FreshLogin = true
+		return savedSession, nil
+
 	case c.config.ForceRefresh:
 		reason := fmt.Sprintf("Forcing session refresh (current session expires in %s)", timeutil.HumanizeDuration(timeUntilExpiry))
 		return c.handleSessionRefresh(savedSession, reason)
@@ -125,15 +134,16 @@ func (c *Client) Authenticate() (*api.Session, error) {
 	c.ping()
 
 	// Try existing session unless clearing or disabled
-	if session := c.handleExistingSession(); session != nil {
-		return session, nil
+	session, err := c.handleExistingSession()
+	if err != nil || session != nil {
+		return session, err
 	}
 
 	if err := c.ensurePassword(); err != nil {
 		return nil, err
 	}
 
-	session, err := c.loginWithVerification()
+	session, err = c.loginWithVerification()
 	if err != nil {
 		return nil, err
 	}
@@ -163,23 +173,31 @@ func (c *Client) ping() {
 	_ = resp.Body.Close()
 }
 
-// handleExistingSession handles session clearing or reuse
-func (c *Client) handleExistingSession() *api.Session {
+// handleExistingSession handles session clearing or reuse. Only a failure to
+// release a held session with --hv-token is returned: anything else wrong
+// with the saved session just means signing in again.
+func (c *Client) handleExistingSession() (*api.Session, error) {
 	if c.config.ClearSession {
 		fmt.Println("Clearing saved session...")
 		_ = c.sessionStore.Delete()
-		return nil
+		return nil, nil
 	}
 
 	if c.config.NoSession {
-		return nil
+		return nil, nil
 	}
 
 	session, err := c.tryExistingSession()
-	if err == nil && session != nil {
-		return session
+	if err != nil && c.config.HVToken != "" && session == nil {
+		var hv *api.VerificationError
+		if errors.As(err, &hv) || errors.Is(err, api.ErrVerificationRejected) {
+			return nil, err
+		}
 	}
-	return nil
+	if err == nil && session != nil {
+		return session, nil
+	}
+	return nil, nil
 }
 
 // performFreshAuth performs SRP authentication and returns a new session
@@ -515,7 +533,7 @@ func (c *Client) sendAuthRequest(authReq api.Body) (*api.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	api.SetHumanVerification(req, c.config.HVToken, constants.HVMethodCaptcha)
+	api.SetHumanVerification(req, c.config.HVToken, c.verificationType())
 
 	var session api.Session
 	if err := api.Do(c.httpClient, req, &session); err != nil {
@@ -534,92 +552,105 @@ func (c *Client) sendAuthRequest(authReq api.Body) (*api.Session, error) {
 			"This is recommended by Proton for most users and is required for this tool")
 	}
 
-	if session.Code == CodeCaptchaRequired {
-		return nil, &CaptchaError{Token: session.Details.HumanVerificationToken, Methods: session.Details.HumanVerificationMethods}
+	if err := verificationOutcome(session.Code, session.Error, session.Details, false); err != nil {
+		return nil, err
 	}
-
-	if session.Code != CodeSuccess {
-		if session.Error != "" {
-			return nil, fmt.Errorf("%s (code %d)", session.Error, session.Code)
-		}
-		return nil, NewError(session.Code)
-	}
-
 	return &session, nil
 }
 
-// CaptchaError is Proton's code 9001: it wants a person to solve a CAPTCHA
-// before it lets this login through.
-type CaptchaError struct {
-	Token   string
-	Methods []string
+// verificationType is what --hv-token was completed with, captcha unless
+// --hv-type says otherwise.
+func (c *Client) verificationType() string {
+	return cmp.Or(c.config.HVType, constants.HVMethodCaptcha)
 }
 
-// solvable reports whether the challenge can be solved on Proton's
-// verification page. A code sent by email or SMS cannot: it is checked by a
-// flow this tool has no part in.
-func (e *CaptchaError) solvable() bool {
-	return e.Token != "" && (len(e.Methods) == 0 || slices.Contains(e.Methods, constants.HVMethodCaptcha))
-}
-
-// verifyPage is Proton's verification page for the challenge. Opened as an
-// ordinary tab rather than embedded, it redeems the solved CAPTCHA against
-// the challenge token itself (submitExternalCaptcha in WebClients'
-// applications/verify), so retrying with the bare challenge token passes.
-func verifyPage(token string) string {
-	return constants.VerifyPageURL + "?" + url.Values{
-		"methods": {constants.HVMethodCaptcha},
-		"token":   {token},
-	}.Encode()
-}
-
-func (e *CaptchaError) Error() string {
-	msg := "CAPTCHA verification required by Proton (code 9001)\n\n"
-	switch {
-	case e.solvable():
-		msg += "Solve it in a browser, on any device:\n\n" +
-			"  " + verifyPage(e.Token) + "\n\n" +
-			"then run again with --hv-token " + e.Token + "\n" +
-			"or with " + constants.HVTokenEnv + " set to it. Challenges expire: if that reports\n" +
-			"9001 again, start over from the new page.\n\n"
-	case e.Token != "":
-		msg += "Proton offers only " + strings.Join(e.Methods, ", ") + ", which cannot be completed from here.\n\n"
-	}
-	return msg + "Proton challenges logins that look automated, most often from datacenter\n" +
-		"or VPS addresses. Signing in once at https://account.proton.me from the\n" +
-		"same network, or retrying from a residential connection, may also clear it."
-}
-
-// loginWithVerification signs in, and when Proton answers with a CAPTCHA and a
-// person is at the terminal, sends them to the verification page and signs in
-// again with the challenge once they have solved it. Anywhere else the
-// CaptchaError tells them how to do the same across two runs.
-func (c *Client) loginWithVerification() (*api.Session, error) {
-	session, err := c.performFreshAuth()
-	var hv *CaptchaError
-	if !errors.As(err, &hv) || c.config.HVToken != "" || !hv.solvable() {
-		return session, err
-	}
-	input, closeInput, inputErr := c.promptInput()
-	if inputErr != nil {
-		return nil, err
+// askToVerify sends the person at the terminal to the verification page and
+// waits until they say it is done. It returns false when nobody is there to
+// ask, leaving the caller to report how to do the same across two runs.
+func (c *Client) askToVerify(v api.Verification) bool {
+	input, closeInput, err := c.promptInput()
+	if err != nil {
+		return false
 	}
 	defer closeInput()
 	if !term.IsTerminal(int(input.Fd())) {
-		return nil, err
+		return false
 	}
+	fmt.Printf("Proton wants to confirm you are human (code 9001). Complete the verification\n"+
+		"on this page, on any device:\n\n  %s\n\nPress Enter once it says you are verified: ", v.Page)
+	_, err = bufio.NewReader(input).ReadString('\n')
+	return err == nil
+}
 
-	fmt.Printf("Proton wants to confirm you are human (code 9001). Solve the CAPTCHA\n"+
-		"on this page, on any device:\n\n  %s\n\nPress Enter once it says you are verified: ", verifyPage(hv.Token))
-	if _, readErr := bufio.NewReader(input).ReadString('\n'); readErr != nil {
+// loginWithVerification signs in, and when Proton asks for a human
+// verification and a person is at the terminal, sends them to the page and
+// signs in again with the completed verification.
+func (c *Client) loginWithVerification() (*api.Session, error) {
+	session, err := c.performFreshAuth()
+	var hv *api.VerificationError
+	if !errors.As(err, &hv) || c.config.HVToken != "" {
+		return session, err
+	}
+	v, ok := hv.Details.Verification()
+	if !ok || !c.askToVerify(v) {
 		return nil, err
 	}
-	c.config.HVToken = hv.Token
+	// The token is single use: only this sign-in carries it.
+	c.config.HVToken, c.config.HVType = v.Token, v.Type
+	defer func() { c.config.HVToken = "" }()
 	session, err = c.performFreshAuth()
 	if errors.As(err, &hv) {
-		return nil, fmt.Errorf("CAPTCHA not accepted by Proton (code 9001): solve it fully on the page, then run again")
+		return nil, fmt.Errorf("proton still asks for a human verification (code 9001): complete it fully on the page, then run again")
 	}
 	return session, err
+}
+
+// ReleaseHeld handles a sign-in Proton accepted but holds until a person
+// verifies, which it does for accounts without 2FA: it sends them to the page
+// and then releases the session, as the official client's
+// submit_human_verification does.
+func (c *Client) ReleaseHeld(session *api.Session, held *api.VerificationError) error {
+	v, ok := held.Details.Verification()
+	if !ok || !c.askToVerify(v) {
+		return held
+	}
+	return c.release(session, v.Token, v.Type)
+}
+
+// release sends a completed verification for a held session. The official
+// client attaches it to GET /vpn/v2; any request would do.
+func (c *Client) release(session *api.Session, token, kind string) error {
+	req, err := api.NewRequest(http.MethodGet, c.config.APIURL+constants.VPNInfoPath, nil, session)
+	if err != nil {
+		return err
+	}
+	api.SetHumanVerification(req, token, kind)
+	var resp struct {
+		Code    int              `json:"Code"`
+		Error   string           `json:"Error"`
+		Details api.ErrorDetails `json:"Details"`
+	}
+	if err := api.Do(c.httpClient, req, &resp); err != nil {
+		return err
+	}
+	return verificationOutcome(resp.Code, resp.Error, resp.Details, true)
+}
+
+// verificationOutcome maps a response code to the human verification errors,
+// or to a plain error for any other failure.
+func verificationOutcome(code int, message string, details api.ErrorDetails, held bool) error {
+	switch code {
+	case CodeSuccess:
+		return nil
+	case api.CodeHumanVerification:
+		return &api.VerificationError{Details: details, Held: held}
+	case api.CodeVerificationRejected:
+		return api.ErrVerificationRejected
+	}
+	if message != "" {
+		return fmt.Errorf("%s (code %d)", message, code)
+	}
+	return NewError(code)
 }
 
 // submit2FA submits a 2FA code to upgrade the session with additional scopes (like VPN)

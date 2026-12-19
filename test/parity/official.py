@@ -24,6 +24,7 @@ from proton.session.api import Fido2Assertion
 from proton.session.environments import ProdEnvironment
 from proton.vpn.core.session_holder import ClientTypeMetadata, SessionHolder
 from proton.vpn.session import VPNSession
+from proton.vpn.session.human_verification import BrowserHumanVerification
 
 HERE = pathlib.Path(__file__).parent
 OUT = HERE / "testdata"
@@ -36,6 +37,8 @@ USERNAME, PASSWORD = "parityuser", "parity-password"
 # involved: the assertion is fixed bytes, what is recorded is how the client
 # writes the client data and the /auth/2fa answer around it.
 FIDO2 = json.loads((OUT / "fido2_challenge.json").read_bytes())
+# A human verification as the 9001 error offers it; only the token and its type go on the wire.
+VERIFY_PAGE = "https://verify.proton.me/?methods=ownership-email%2Cownership-sms&token=hv-token"
 
 
 def respond(path: str) -> bytes:
@@ -243,6 +246,16 @@ async def main():
         credential_id=bytes(public_key["allowCredentials"][0]["id"])))
     await session.async_refresh()
 
+    # A sign-in carrying a verification completed in a browser, here with the
+    # recovery codes, which go back as both.
+    session = new_session(base)
+    await session.login(USERNAME, PASSWORD, human_verification=BrowserHumanVerification(
+        VERIFY_PAGE, "hv-token", "ownership-email,ownership-sms"))
+    # Releasing a session Proton accepted but holds until a person verifies.
+    session = new_session(base)
+    authenticate(session)
+    await session.provide_human_verification(BrowserHumanVerification(VERIFY_PAGE, "hv-token", "captcha"))
+
     # What the client fetches right after a successful login. These need real
     # responses to parse, so they are relayed to the live API when credentials
     # are provided; without them the existing goldens are left alone.
@@ -261,7 +274,8 @@ async def main():
     await asyncio.sleep(0.3)
 
     # Every new session probes the transport first, hence the second ping.
-    names = ["ping", "auth_info", "auth", None, "auth_2fa", "auth_2fa_fido2", "auth_refresh"]
+    names = ["ping", "auth_info", "auth", None, "auth_2fa", "auth_2fa_fido2", "auth_refresh",
+             None, None, "auth_hv", None, "hv_release"]
     assert len(records) == len(names), f"expected {len(names)} requests, recorded {len(records)}"
     for name, raw in zip(names, records):
         print(raw.split(b"\r\n")[0].decode(), "->", name)
