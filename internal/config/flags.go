@@ -62,7 +62,8 @@ func Parse() (*Config, error) {
 	flag.StringVar(&cfg.SessionDuration, "session-duration", "0", "Session cache duration (e.g., 12h, 24h, 7d). 0 = no expiration")
 
 	// Human verification
-	flag.StringVar(&cfg.HVToken, "hv-token", "", "CAPTCHA challenge to replay after solving it on Proton's verification page (see the code 9001 error); or set "+constants.HVTokenEnv)
+	flag.StringVar(&cfg.HVToken, "hv-token", "", "Human verification token to send after completing it on Proton's page (see the code 9001 error); or set "+constants.HVTokenEnv)
+	flag.StringVar(&cfg.HVType, "hv-type", constants.HVMethodCaptcha, "How the --hv-token verification was completed, as the code 9001 error prints it")
 
 	// Advanced configuration
 	flag.StringVar(&cfg.APIURL, "api-url", constants.DefaultAPIURL, "ProtonVPN API URL")
@@ -248,7 +249,7 @@ var flagGroups = []struct {
 	{"Authentication", []string{"username", "password", "password-stdin"}},
 	{"Server selection", []string{"countries", "server", "p2p-only", "secure-core", "free-only", "prefer-in-country", "debug"}},
 	{"Output and network", []string{"output", "device-name", "ipv6", "dns", "allowed-ips", "accelerator", "port-forwarding", "moderate-nat", "netshield"}},
-	{"Certificate and session", []string{"duration", "no-save", "session-duration", "clear-session", "no-session", "force-refresh", "hv-token", "api-url"}},
+	{"Certificate and session", []string{"duration", "no-save", "session-duration", "clear-session", "no-session", "force-refresh", "hv-token", "hv-type", "api-url"}},
 }
 
 // PrintUsage prints the synopsis followed by every flag, grouped.

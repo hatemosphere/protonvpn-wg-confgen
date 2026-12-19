@@ -140,6 +140,9 @@ func Do(client *http.Client, req *http.Request, out any) error {
 	if err != nil {
 		return err
 	}
+	if err := appVersionRejected(body); err != nil {
+		return err
+	}
 	if err := json.Unmarshal(body, out); err != nil {
 		return unexpected(status, body)
 	}
@@ -154,6 +157,9 @@ func DoBinary(client *http.Client, req *http.Request) ([]byte, error) {
 		return nil, err
 	}
 	if status != http.StatusOK {
+		if err := appVersionRejected(body); err != nil {
+			return nil, err
+		}
 		return nil, unexpected(status, body)
 	}
 	return body, nil

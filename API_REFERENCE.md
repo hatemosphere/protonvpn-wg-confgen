@@ -143,7 +143,7 @@ The certificate is a 7-day session certificate for a throwaway key, as the offic
 | 8002 | PASSWORD_WRONG | Incorrect password |
 | 8100 | AUTH_SWITCH_TO_SSO | Switch to SSO authentication |
 | 8101 | AUTH_SWITCH_TO_SRP | Switch to SRP authentication |
-| 9001 | HUMAN_VERIFICATION_REQUIRED | CAPTCHA/human verification required |
+| 9001 | HUMAN_VERIFICATION_REQUIRED | Human verification required; `Details` carries `HumanVerificationToken` and `WebUrl`. Also returned after a successful `/auth` when Proton holds the session; sending the completed verification on any request (the official client uses `GET /vpn/v2`) releases it |
 | 9002 | DEVICE_VERIFICATION_REQUIRED | Device verification required |
 | 9101 | SCOPE_REAUTH_LOCKED | Scope re-authentication locked |
 | 9102 | SCOPE_REAUTH_PASSWORD | Scope re-authentication requires password |
@@ -158,7 +158,8 @@ The certificate is a 7-day session certificate for a throwaway key, as the offic
 ### Version Errors
 | Code | Constant | Meaning |
 |------|----------|---------|
-| 5003 | APP_VERSION_BAD | App version no longer supported |
+| 5002 | APP_VERSION_INVALID | App version invalid (HTTP 422) |
+| 5003 | APP_VERSION_BAD | App version no longer supported (HTTP 422) |
 | 5005 | API_VERSION_INVALID | API version invalid |
 | 5099 | APP_VERSION_NOT_SUPPORTED_FOR_EXTERNAL_ACCOUNTS | App version not supported for external accounts |
 
@@ -167,7 +168,7 @@ The certificate is a 7-day session certificate for a throwaway key, as the offic
 |------|----------|---------|
 | 6001 | BODY_PARSE_FAILURE | Request body parse failure |
 | 12081 | USER_CREATE_NAME_INVALID | Invalid username during creation |
-| 12087 | USER_CREATE_TOKEN_INVALID | Invalid token during user creation |
+| 12087 | USER_CREATE_TOKEN_INVALID | Human verification token not completed, expired or already used (HTTP 400 or 422) |
 
 ### VPN-Specific Codes (observed, not in official docs)
 | Code | Meaning | Notes |

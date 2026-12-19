@@ -67,8 +67,10 @@ type Config struct {
 	// Non-persistent mode (do not register on account)
 	NoSave bool
 
-	// Human verification token replayed after solving a CAPTCHA out of band
+	// Human verification token sent after completing it out of band
 	HVToken string
+	// HVType is the verification method HVToken was completed with.
+	HVType string
 
 	// Explicit records which flags were given on the command line, so callers
 	// can tell "--netshield 0" apart from the default.

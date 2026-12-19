@@ -254,7 +254,10 @@ func TestSyncSession(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	tier := NewClient(&config.Config{APIURL: srv.URL}, &api.Session{UID: "uid", AccessToken: "token"}).SyncSession()
+	tier, err := NewClient(&config.Config{APIURL: srv.URL}, &api.Session{UID: "uid", AccessToken: "token"}).SyncSession()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if tier == nil || *tier != 0 {
 		t.Errorf("tier = %v, want 0", tier)
 	}

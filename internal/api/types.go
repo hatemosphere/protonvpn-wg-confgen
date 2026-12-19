@@ -54,6 +54,7 @@ type Session struct {
 type ErrorDetails struct {
 	HumanVerificationToken   string   `json:"HumanVerificationToken"`
 	HumanVerificationMethods []string `json:"HumanVerificationMethods"`
+	WebURL                   string   `json:"WebUrl"`
 }
 
 // VPNInfo represents VPN certificate information

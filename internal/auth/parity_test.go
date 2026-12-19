@@ -190,6 +190,24 @@ func TestLoginMatchesOfficialClient(t *testing.T) {
 	}
 }
 
+// TestVerificationMatchesOfficialClient covers a sign-in carrying a human
+// verification completed in a browser, and the release of a session Proton
+// held for one.
+func TestVerificationMatchesOfficialClient(t *testing.T) {
+	rec := newRecorder(t, false)
+	cfg := &config.Config{APIURL: rec.url(), Username: parityUser, Password: "parity-password", NoSession: true,
+		HVToken: "hv-token", HVType: "ownership-email,ownership-sms"}
+	if _, err := NewClient(cfg).Authenticate(); err == nil {
+		t.Fatal("the mock rejects the password, login should fail")
+	}
+	assertGolden(t, "auth_hv", rec.take(t, 3)[2])
+
+	if err := NewClient(cfg).release(establishedSession(), "hv-token", "captcha"); err != nil {
+		t.Fatal(err)
+	}
+	assertGolden(t, "hv_release", rec.take(t, 1)[0])
+}
+
 // TestAuthenticatedRequestsMatchOfficialClient covers an established session:
 // the server listing with its location and feature flag lookups, the 2FA
 // submission and the token refresh.
@@ -273,7 +291,9 @@ func TestPostLoginSyncMatchesOfficialClient(t *testing.T) {
 			cfg := &config.Config{APIURL: rec.url(), Username: parityUser, NoSession: true}
 			session := establishedSession()
 
-			vpn.NewClient(cfg, session).SyncSession()
+			if _, err := vpn.NewClient(cfg, session).SyncSession(); err != nil {
+				t.Fatal(err)
+			}
 
 			order, err := os.ReadFile(filepath.Join(goldenDir, tc.order))
 			if err != nil {
