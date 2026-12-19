@@ -96,6 +96,7 @@ winget:
     homepage: https://github.com/hatemosphere/protonvpn-wg-confgen
     license: GPL-3.0-only
     license_url: https://github.com/hatemosphere/protonvpn-wg-confgen/blob/main/LICENSE
+    privacy_url: https://github.com/hatemosphere/protonvpn-wg-confgen/blob/main/PRIVACY.md
     release_notes_url: "{{ .ReleaseURL }}"
     tags:
       - protonvpn
