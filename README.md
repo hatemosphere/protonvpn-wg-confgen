@@ -398,6 +398,7 @@ On Windows or any GUI client, import the file.
 - A fresh WireGuard keypair is generated on every run, except with `--renew-serial`, which reuses the existing key
 - Configuration files hold your private key and the session file holds your tokens. Both are written to a temp file in the destination directory, forced to `0600` regardless of umask (repairing an existing permissive file), then renamed into place - atomic on Unix. Symlinks and non-regular files at the destination are refused, so keep the parent directory trusted. Never share the `.conf`
 - Any certificate can be revoked with `--revoke-serial`. Session-only ones also expire on their own within 7 days
+- What is sent to Proton and stored locally: [PRIVACY.md](PRIVACY.md)
 
 ## Project structure
 
